@@ -23,6 +23,7 @@ export const LIFECYCLE_DURABLE = 'notes-lifecycle';
 const SUBJECTS = [
   'app.tunako.id.team.created',
   'app.tunako.people.employee.joined',
+  'app.tunako.id.user.created',
   'app.tunako.people.employee.left',
   'app.tunako.tasks.task.created',
   'app.tunako.tasks.task.updated',
@@ -71,6 +72,8 @@ export class Lifecycle implements OnModuleInit {
         return this.teamCreated(d as never);
       case 'app.tunako.people.employee.joined':
         return this.employeeJoined(d as never, tx);
+      case 'app.tunako.id.user.created':
+        return this.userCreated(d as never, tx);
       case 'app.tunako.people.employee.left':
         return this.employeeLeft(d as never);
       case 'app.tunako.tasks.task.created':
@@ -113,9 +116,24 @@ export class Lifecycle implements OnModuleInit {
     tx: PoolClient,
   ): Promise<void> {
     if (!d.userId || d.type === 'guest') return;
-    const space = await this.spaces.ensurePersonal(d.userId);
-    await this.outbox.add(tx, 'app.tunako.notes.lifecycle.reported', d.employeeUrn, {
-      employeeUrn: d.employeeUrn,
+    await this.provisionPersonal(d.employeeUrn, d.userId, tx);
+  }
+
+  /**
+   * People validates an arrival before ID has made the account, so `employee.joined` normally carries no user
+   * yet: the account's own event (`id.user.created`, which names the People record) is what gives Notes the user
+   * to make the personal space for. Without it the arrival stayed "waiting for the app" on People's board forever.
+   * Both paths end in the same idempotent step, so an arrival that carried the user already is not made twice.
+   */
+  async userCreated(d: { userId: string; employeeUrn?: string | null; kind?: string }, tx: PoolClient) {
+    if (d.kind !== 'person' || !d.employeeUrn) return;
+    await this.provisionPersonal(d.employeeUrn, d.userId, tx);
+  }
+
+  private async provisionPersonal(employeeUrn: string, userId: string, tx: PoolClient): Promise<void> {
+    const space = await this.spaces.ensurePersonal(userId);
+    await this.outbox.add(tx, 'app.tunako.notes.lifecycle.reported', employeeUrn, {
+      employeeUrn,
       phase: 'arrival',
       status: 'done',
       reason: null,

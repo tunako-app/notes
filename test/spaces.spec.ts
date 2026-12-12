@@ -95,6 +95,41 @@ describe('spaces made from events', () => {
   });
 });
 
+describe('an arrival whose account ID makes afterwards', () => {
+  it('makes the personal space from the account event, as People validates before the account exists', async () => {
+    await n.publish('app.tunako.people.employee.joined', employee('e9'), {
+      employeeUrn: employee('e9'),
+      userId: null,
+      name: 'Dora',
+      jobTitle: 'Dev',
+      teamUrn: null,
+      managerId: null,
+      startDate: '2026-12-14',
+      refs: [],
+    } as never);
+    // Nothing yet: no user to make the space for, and nothing reported.
+    expect((await n.outbox('app.tunako.notes.lifecycle.reported')).filter(isArrival('e9'))).toHaveLength(0);
+    await n.publish('app.tunako.id.user.created', employee('e9'), {
+      userUrn: 'urn:tunako:acme:id:user:dora',
+      userId: 'dora',
+      name: 'Dora',
+      email: 'dora@acme.test',
+      kind: 'person',
+      status: 'planned',
+      employeeUrn: employee('e9'),
+      refs: [],
+    } as never);
+    const mine = await n.get<Space[]>('dora', '/api/spaces');
+    expect(mine.body.some((s) => s.kind === 'personal' && s.ownerId === 'dora')).toBe(true);
+    const rep = (await n.outbox('app.tunako.notes.lifecycle.reported')).filter(isArrival('e9'));
+    expect(rep).toHaveLength(1);
+    expect(rep[0].envelope.data).toMatchObject({ phase: 'arrival', status: 'done' });
+  });
+});
+
+const isArrival = (id: string) => (e: { envelope: { data: { employeeUrn: string } } }) =>
+  e.envelope.data.employeeUrn.endsWith(id);
+
 describe('creating a space and its rights', () => {
   let id: string;
   it('refuses a member when only admins may create, lets an admin, and gives the creator ownership', async () => {
