@@ -8,15 +8,65 @@
 **Collaborative pages, wiki and notes.** Tunako Notes is one of the sixteen apps of [Tunako](https://tunako-app.github.io/landing/), a suite of business apps with one account, one look, and links between the apps instead of copies, made by the team behind [Invoicerr](https://invoicerr.app).
 
 > [!NOTE]
-> Tunako Notes is planned. There is no code to run yet, and nothing here is a promise of a date.
+> Tunako Notes is in development: the first version below runs, but nothing here is a promise of a date.
 
-## What it will do
+## What works now
 
-- Pages that link to each other, for the company wiki
-- Personal notes
-- Mentions of files, tasks and people from the other apps
+Everything below is built and covered by integration tests against the real PostgreSQL, NATS and OpenFGA (and a real Hocuspocus client for live editing).
 
-It is meant to replace: Notion, Confluence, OneNote.
+- **Pages are Markdown**, stored as Markdown in Notes' own database, never as a tree of blocks: CommonMark with GitHub tables and task lists, plus the four conventions of the contract (a link to a page is a link to its URN, a card is a URN alone in its paragraph, a mention is `<@userId>`, a callout is `> [!INFO]`). The block editor is only a way of showing and typing that Markdown.
+- **Editor.** TipTap with the `/` menu, `[[` to link a page, `@` to mention, Markdown shortcuts, tables, task lists, callouts, live cards of the other apps' objects, a table of contents.
+- **Live co-editing.** A Hocuspocus server on `/collab` (same port as the API), authenticated with the user's own token, a reader connected read only. The Yjs state is only a session cache: it is built from the Markdown when the first editor opens a page and written back as Markdown (and as a version) after the last edit. `PUT /api/pages/{id}/content` is applied as one Yjs transaction when somebody is editing.
+- **Spaces.** One per team (made when ID announces a People group), one for the company, one personal "Mes notes" per employee (made on `people.employee.joined`, archived and handed over on `people.employee.left`), restricted spaces, rights by ID group in four levels (OpenFGA tuples on `space`, a page takes its space's).
+- **Page tree** with drag and drop, breadcrumb, links that survive a rename or a move, **backlinks**, relations to other apps' objects (`GET /api/pages?linkedTo=`).
+- **Versions** with a line diff and restore, **trash** (30 days, adjustable) with restore and the `.deleted` event when a page goes for good, **comments** with `@mentions` (people who cannot see the page are told, not notified), **search** with rights checked on every hit, accent-insensitive.
+- **Meeting notes** made from a Mail event (read with the caller's token, the note is added to the event's linked documents), **templates**, **quick notes** into "Mes notes". Actions found in a note (a `/task` line, an open checkbox, a line under "Actions", "X doit ...") are sent to Tasks only when somebody validates them; the task URN goes on the line and the checkbox and the task are then one, in both directions.
+- **Arrival checklist**: an arrival project of Tasks becomes a "Bienvenue" page of the company space whose lines are its tasks.
+- **Export** of a space or all of Notes as a ZIP of Markdown files laid out like the tree, with relative links and Drive attachments copied in.
+- **Admin**: settings (who creates spaces, default rights, retention, attachment size, departure), company templates, journal.
+- **Cards** for `notes:space` and `notes:page` (`GET /api/refs/describe`), events through the outbox, a French UI that follows the validated mockups, with a phone layout and a quick capture screen.
+
+Not built yet (V2 or later in the spec): favourites and "à lire", read receipts, review dates, rights on a single page, external guests and web publishing, import from Notion, Confluence and OneNote, AI, offline mode, a CRM-account block in the meeting note (the API is there: `PUT /api/pages/{id}/relations`).
+
+## Run it locally
+
+Needs Node 22.22+ (or 24) and a checkout of [tunako-app/platform](https://github.com/tunako-app/platform) next to this one (`../platform`, built: `npm ci && npm run build`). Live editing runs inside the Notes process, so there is no extra engine to start.
+
+```sh
+# 1. the shared services (PostgreSQL :5132, NATS :5122, OpenFGA :5180, Meilisearch :5177)
+(cd ../platform && npm run stack:services && npm run seed)
+
+# 2. Notes
+npm install --install-links
+npm run build
+npm start                     # http://localhost:5109 (API under /api, live editing on /collab, SPA at /)
+npm test                      # integration tests against the services above
+```
+
+While developing the SPA: `npm run dev:web` (Vite on :5173, proxying `/api` and the `/collab` WebSocket to :5109). Sign-in goes through Tunako ID (`http://localhost:5100`); the tests sign their own tokens with a local JWKS and publish synthetic events, so they need neither ID nor the other apps.
+
+During development `package.json` points at `../platform/packages/*` with `file:` links. Install with `npm install --install-links` (delete `node_modules/@tunako` first if it exists, or npm keeps a stale copy).
+
+## Environment variables
+
+The kit's own variables apply (`DATABASE_URL`, `NATS_URL`, `OPENFGA_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `TUNAKO_ORG`, `TUNAKO_APPS`, `APP_URL_<APP>`, `HOST`, `PORT`, `OUTBOX_RELAY`...). Notes adds:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `COLLAB_DEBOUNCE_MS` | `2000` | How long after the last keystroke a live session writes its Markdown back |
+| `COLLAB_MAX_DEBOUNCE_MS` | `60000` | The longest a live session goes without writing |
+| `SNAPSHOT_MINUTES` | `5` | Edits closer than this share one history entry |
+| `PAGE_EVENT_SECONDS` | `60` | `page.updated` is published at most this often for one page |
+| `MAINTENANCE_SECONDS` | `30` | Held-back events, departures that came due, trash and version retention. `0` = never |
+| `NOTES_BACKGROUND` | on | `off` stops the timers in this process |
+
+Notes calls the other apps with the caller's own token (Mail for the event of a meeting note, Tasks for actions, Drive for exports, ID for group names), at the URLs of `APP_URL_<APP>`, and only for the apps `TUNAKO_APPS` enables.
+
+## Notes on the design
+
+- **Rights.** A space has an `owner` and grants (`reader`, `commenter`, `editor`, `admin`) to users, ID groups or the organization. Notes never writes `organization#member` on a restricted space, so nobody outside the groups named can see it, its pages, its search hits or the links that lead to it, an organization admin included (an admin manages a space, they do not read it). OpenFGA tuples are written after the database commit for now.
+- **Versions.** `pages.version` counts every write of the Markdown. The history keeps one entry per run of edits less than five minutes apart, and the creation entry is never folded into.
+- **Events.** `page.updated` is held back to once a minute per page and carries the people newly mentioned.
 
 ## How it fits in the suite
 
@@ -53,4 +103,4 @@ The sticky note peels off its corner. Every Tunako app cuts the same rounded pla
 
 ## Licence
 
-No licence has been chosen for this repository yet. The Tunako name and logos are not licensed for reuse.
+[AGPL-3.0](LICENSE). The Tunako name and logos are not licensed for reuse.
