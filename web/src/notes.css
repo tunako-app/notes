@@ -1,7 +1,19 @@
 /* Notes screens, on the Récif tokens of @tunako/ui. Layout follows the mockups: Tunako bar, Notes bar, sidebar of
    spaces and pages, the page with its right column (contents, backlinks, comments or actions). */
+/* The frame is the window: the Tunako bar, the Notes bar and the sidebar stay put, only the content scrolls (a phone
+   keeps the document scroll, its tab bar is fixed to the window). `dvh` is the visible height, which `vh` is not on
+   a browser whose toolbar comes and goes. */
 .nt {
   min-height: 100%;
+}
+@media (min-width: 640px) {
+  .nt {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    /* A visually hidden label placed against the document would escape this overflow and scroll it again. */
+    position: relative;
+  }
 }
 .nt h1,
 .nt h2,
@@ -49,6 +61,40 @@
 }
 .nt-main {
   padding: 0;
+}
+@media (min-width: 640px) {
+  .nt-appbar {
+    flex: none;
+  }
+  /* `min-height: 0` lets the flex item shrink below its content, which is what makes it scroll. */
+  .nt-main {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .nt-body {
+    min-height: 0;
+  }
+  .nt-page__side {
+    max-height: calc(100dvh - 140px);
+  }
+}
+@media (min-width: 901px) {
+  /* A workspace page (the sidebar and a page): the two columns each own their scroll. */
+  .nt-main:has(> .nt-body) {
+    overflow: hidden;
+  }
+  .nt-body {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .nt-side {
+    min-height: 0;
+  }
+  .nt-content {
+    min-height: 0;
+    overflow: auto;
+  }
 }
 .nt-home,
 .nt-admin,
