@@ -68,6 +68,12 @@ Notes calls the other apps with the caller's own token (Mail for the event of a 
 - **Versions.** `pages.version` counts every write of the Markdown. The history keeps one entry per run of edits less than five minutes apart, and the creation entry is never folded into.
 - **Events.** `page.updated` is held back to once a minute per page and carries the people newly mentioned.
 
+## Image
+
+Pushing a tag `v*` (for example `git tag v2026.12.1 && git push origin v2026.12.1`) runs `.github/workflows/release.yml`,
+which publishes `ghcr.io/tunako-app/notes:<version>` and `:latest` for `linux/amd64` and `linux/arm64`, with a provenance
+attestation. The image listens on port 5109.
+
 ## How it fits in the suite
 
 - One account for every app, through [Tunako ID](https://github.com/tunako-app/id).
